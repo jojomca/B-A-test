@@ -1,4 +1,4 @@
-.firebase/
+.wrangler/
 node_modules/
 *.log
-.firebaserc.local
+.dev.vars
