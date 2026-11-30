@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f5f3ee">
-<title>Incro · Business &amp; Arts bluffing game by Ben Joseph Grossmann-Hensel</title>
+<title>Incro · Business &amp; Arts</title>
 <meta name="description" content="Incro is a multiplayer bluffing quiz built by Ben Joseph Grossmann-Hensel (Joseph Grossmann-Hensel) for Business &amp; Arts, the Bocconi University student association in Milan. Players join with their phones and try to fool each other with fake answers.">
 <meta name="author" content="Ben Joseph Grossmann-Hensel">
 <meta name="creator" content="Ben Joseph Grossmann-Hensel">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Incro · a bluffing game by Ben Joseph Grossmann-Hensel for Business &amp; Arts">
-<meta property="og:description" content="Multiplayer bluffing quiz for Business &amp; Arts game nights at Bocconi, Milan. Built by Joseph Grossmann-Hensel.">
+<meta property="og:title" content="Incro · Business &amp; Arts">
+<meta property="og:description" content="Bluff your way to the truth. A multiplayer quiz for Business &amp; Arts game nights in Milan.">
 <meta name="twitter:card" content="summary">
 <script type="application/ld+json">
 {
@@ -98,8 +98,6 @@ textarea.in{resize:vertical;line-height:1.3}
 .chip .nm b{font-size:16px;font-weight:500}
 .chip .nm i{font-style:normal;font-size:11px;letter-spacing:.12em;text-transform:uppercase}
 .joinhint{font-size:14px;color:var(--mute)}
-.credit{font-size:13px;color:var(--mute)}
-.credit b{font-weight:500;color:var(--ink2)}
 .joinhint b{color:var(--ink);letter-spacing:.12em}
 
 .opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px}
@@ -232,7 +230,7 @@ code{font-size:14px;background:var(--card);border:1px solid var(--line);padding:
 /* =====================================================================
    INCRO · Business & Arts bluffing game
    1. Paste your Firebase web config below (Project settings > Your apps).
-   2. Deploy this file with Firebase Hosting (see README).
+   2. Push to GitHub. Cloudflare Pages deploys it automatically (see README).
    Test without Firebase: open  index.html?mock=1  (players: same browser, other tabs).
    ===================================================================== */
 const FIREBASE_CONFIG = {
@@ -400,7 +398,6 @@ window.baFail = el => {
   else { el.style.display = 'none'; el.nextElementSibling.style.display = 'inline'; }
 };
 const baLogo = () => `<div class="brand" data-keep><img class="ba" alt="Business &amp; Arts" src="${BA_LOCAL}" onerror="baFail(this)"><span class="ba-text">Business &amp; Arts</span></div>`;
-const credit = () => `<span class="credit">Incro · built by <b>Ben Joseph Grossmann-Hensel</b> for Business &amp; Arts</span>`;
 const incroMark = () => `<img class="incro" src="${INCRO}" alt="Incro">`;
 const avatar = (p, cls = '') => `<span class="av ${cls}" style="background:${col(p.c)}" title="${esc(p.name)}">${esc(ini(p.name))}</span>`;
 
@@ -714,16 +711,16 @@ Object.assign(ACT, {
 /* ---------- host views ---------- */
 function configView() {
   return `<div class="gate">${baLogo()}<span class="kick">Setup needed</span><h1>Connect Firebase</h1>
-  <p class="note">Open this file, paste your Firebase web config into <code>FIREBASE_CONFIG</code> at the top of the script, then deploy it with Firebase Hosting. The README has the steps and the database rules.</p>
+  <p class="note">Open this file, paste your Firebase web config into <code>FIREBASE_CONFIG</code> at the top of the script, then push it to GitHub. Cloudflare Pages updates the site automatically. The README has the steps and the database rules.</p>
   <p class="note">Just want to try it? Open <code>?mock=1</code> at the end of the address. Players then join in other tabs of the same browser.</p>
-  <a class="btn" style="text-decoration:none;text-align:center" href="?mock=1">Try the demo →</a>${credit()}</div>`;
+  <a class="btn" style="text-decoration:none;text-align:center" href="?mock=1">Try the demo →</a></div>`;
 }
 function keyView() {
   return `<div class="gate">${baLogo()}<span class="kick">Host · Incro</span><h1>Enter your host key</h1>
   <p class="note">The key protects your question bank. Use the same key on any computer to get the same questions back. Pick something only the organisers know.</p>
   <input class="in" type="password" data-bind="hk" data-enter="hostKey" placeholder="Host key" value="" autocomplete="current-password">
   <div class="err">${esc(S.ui.err || '')}</div>
-  <button class="btn" data-act="hostKey">Continue →</button>${credit()}</div>`;
+  <button class="btn" data-act="hostKey">Continue →</button></div>`;
 }
 function setupView() {
   const bank = Object.entries(S.bank || {}).map(([id, q]) => ({ id, ...q })).sort((a, b) => (b.created || 0) - (a.created || 0));
@@ -765,7 +762,7 @@ function setupView() {
           <div style="display:flex;gap:16px"><button class="btn link" data-act="fill" ${Object.keys(S.bank || {}).length > sel.length && sel.length < N ? '' : 'disabled'}>Fill randomly</button><button class="btn link" data-act="clearSel" ${sel.length ? '' : 'disabled'}>Clear</button></div></div>
         ${canReuse ? `<button class="btn wide" data-act="reuseRoom" ${sel.length === N ? '' : 'disabled'}>Use in room ${S.code} →</button><p class="note">Players in room ${S.code} stay in. Scores start from zero.</p><button class="btn link" data-act="openRoom" ${sel.length === N ? '' : 'disabled'}>Open a new room instead</button>`
           : `<button class="btn wide" data-act="openRoom" ${sel.length === N ? '' : 'disabled'}>Open room →</button>`}
-        <button class="btn link" data-act="forgetKey">Switch host key</button>${credit()}
+        <button class="btn link" data-act="forgetKey">Switch host key</button>
       </aside>
     </div>
   </main></div>`;
@@ -819,7 +816,7 @@ function hostView() {
       <div class="qrbox"><span class="kick">Scan to join</span>${qrSvg(url)}<span class="code">${S.code}</span><span class="url">${esc(prettyUrl(url))}</span></div></div>
       <div style="display:flex;flex-direction:column;gap:12px"><span class="kick">Players · ${ps.length} of ${MAX_PLAYERS}</span>
       ${ps.length ? `<div class="pgrid">${ps.map(p => `<div class="pcard" data-k="${p.id}">${avatar(p)}<span class="n">${esc(p.name)}</span><button class="x ${S.ui.kickId === p.id ? 'red' : ''}" data-act="kick" data-p="${p.id}" title="Remove player">${S.ui.kickId === p.id ? '?' : '×'}</button></div>`).join('')}</div>` : `<p class="empty">Waiting for the first player…</p>`}</div></main>
-      <footer class="bar"><div class="left">${credit()}<span class="joinhint">${r.total} questions · ${r.timerOn ? `timer on (${T_WRITE} s / ${T_GUESS} s)` : 'no timer'}</span></div>
+      <footer class="bar"><div class="left"><span class="joinhint">${r.total} questions · ${r.timerOn ? `timer on (${T_WRITE} s / ${T_GUESS} s)` : 'no timer'}</span></div>
       <div class="right"><button class="btn link" data-act="toSetup">Change questions</button><button class="btn link" data-act="panel">Host panel</button><button class="btn" data-act="primary" ${canPrimary(r) ? '' : 'disabled'}>${ps.length < 2 ? 'Need 2 players' : 'Start game →'}</button></div></footer>`;
   } else if (r.phase === 'write') {
     body = `<main class="m center"><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><span class="kick">Write a fake answer good enough to fool the room</span>${x2}</div>
@@ -844,7 +841,7 @@ function hostView() {
     body = `<main class="m" style="max-width:1400px;width:100%;margin:0 auto"><div style="text-align:center;display:flex;flex-direction:column;gap:10px"><span class="kick">Final results</span><h1 class="h1c">${win.length > 1 ? `A tie: ${esc(win.join(' & '))}` : win.length ? `${esc(win[0])} wins` : 'Game over'}</h1></div>
       <div class="podium">${pod.map(p => `<div class="pod" data-k="${p.id}">${avatar(p, 'l')}<span class="n">${esc(p.name)}</span><div class="blk" style="height:${H[Math.min(p.rank, 3)]}"><span class="rk">${ord(p.rank)}</span><span class="sc">${p.score || 0} pts</span></div></div>`).join('')}</div>
       <div style="max-width:900px;width:100%;margin:0 auto">${rk.slice(3).map(p => `<div class="prow" data-k="${p.id}"><span class="rk">${p.rank}</span>${avatar(p, 's')}<span>${esc(p.name)}</span><span class="sc">${p.score || 0}</span></div>`).join('')}</div></main>
-      <footer class="bar"><div class="left"><span class="joinhint">Thanks for playing · Business &amp; Arts</span>${credit()}</div><div class="right"><button class="btn" data-act="toSetup">Play again →</button></div></footer>`;
+      <footer class="bar"><div class="left"><span class="joinhint">Thanks for playing · Business &amp; Arts</span></div><div class="right"><button class="btn" data-act="toSetup">Play again →</button></div></footer>`;
   }
   return `<div class="scr">${hostTop(r)}${body}${S.ui.panel ? `<div class="ov"><div class="in2">${panelHTML(false)}</div></div>` : ''}</div>`;
 }
@@ -928,7 +925,7 @@ function playerView() {
     return `<div class="ph">${phoneTop(incroMark())}<main class="pm center-col"><span class="kick">Room ${esc(CODE)} · Incro</span><h1 class="pq">What should we call you?</h1>
       <input class="in" data-bind="name" data-enter="join" value="${esc(S.ui.name || '')}" placeholder="Your name or team" maxlength="18" autocomplete="nickname">
       <div class="err">${esc(S.ui.err || '')}</div></main>
-      <div class="pfoot"><button class="btn wide" data-act="join">Join the game →</button>${credit()}</div></div>`;
+      <div class="pfoot"><button class="btn wide" data-act="join">Join the game →</button></div></div>`;
   }
   if (S.ui.qi !== r.qi || S.ui.ph !== r.phase) { if (S.ui.qi !== r.qi) { S.ui.draft = ''; S.ui.editing = false; } S.ui.qi = r.qi; S.ui.ph = r.phase; S.ui.err = ''; }
   const top = phoneTop(`${avatar(me, 's')}<span>${esc(me.name)}</span><span class="sc">${me.score || 0}</span>`);
@@ -978,7 +975,7 @@ function playerView() {
     main = `<span class="kick">${r.phase === 'final' ? 'Final results' : `After question ${r.qi + 1} of ${r.total}`}</span>
       <h1 class="pq">${r.phase === 'final' ? (mine?.rank === 1 ? 'You won.' : `You finished ${ord(mine?.rank || 0)}.`) : `You're ${ord(mine?.rank || 0)} with ${mine?.score || 0} points.`}</h1>
       <div>${rk.map(p => `<div class="prow ${p.id === S.pid ? 'me' : ''}" data-k="${p.id}"><span class="rk">${p.rank}</span>${avatar(p, 's')}<span>${esc(p.name)}</span><span class="sc">${p.score || 0}</span></div>`).join('')}</div>
-      ${r.phase === 'final' ? `<p class="muted">Thanks for playing with Business &amp; Arts.</p>${credit()}` : '<p class="muted">Next question coming up on the screen.</p>'}`;
+      ${r.phase === 'final' ? `<p class="muted">Thanks for playing with Business &amp; Arts.</p>` : '<p class="muted">Next question coming up on the screen.</p>'}`;
   }
   return `<div class="ph">${top}<main class="pm">${main}</main>${foot ? `<div class="pfoot">${foot}</div>` : ''}</div>`;
 }
