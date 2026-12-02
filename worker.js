@@ -3,8 +3,8 @@
 // One Durable Object ("Hub") keeps a small JSON tree (rooms/<code>, vault/<key>)
 // and pushes every change to the devices that are subscribed to it.
 
-const ROOTS = new Set(['rooms', 'vault']);
-const MAX_MSG = 256 * 1024;
+const ROOTS = new Set(['rooms', 'vault', 'img']);
+const MAX_MSG = 600 * 1024; // room for one picture (shrunk to ~400 KB in the browser)
 const parts = p => String(p || '').split('/').filter(Boolean);
 const clean = v => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
 const okPath = ks => ks.length >= 2 && ROOTS.has(ks[0]) && ks.every(k => /^[A-Za-z0-9_-]{1,64}$/.test(k));
