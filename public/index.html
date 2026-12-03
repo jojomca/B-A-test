@@ -148,6 +148,21 @@ textarea.in{resize:vertical;line-height:1.3}
 .pod .blk{width:100%;background:var(--ink);color:var(--paper);display:flex;flex-direction:column;align-items:center;gap:4px;padding-top:18px}
 .pod .blk .rk{font-family:var(--serif);font-style:italic;font-size:clamp(28px,3vw,48px)}
 .pod .blk .sc{font-size:18px;font-weight:600}
+.pod.in .blk{transform-origin:bottom;animation:rise .9s cubic-bezier(.2,.8,.2,1) both}
+.pod.in .av,.pod.in .n{animation:fadeup .6s .5s both}
+.pod.wait .blk{background:none;border:1px dashed var(--mute2);color:var(--mute2)}
+.pod.win .blk{background:var(--green)}
+.pod.win .av{box-shadow:0 0 0 6px var(--paper),0 0 0 8px var(--green);animation:fadeup .6s .5s both,glow 1.6s 1.2s ease-in-out infinite}
+.fin-h{text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center;min-height:clamp(110px,16vh,190px);justify-content:center}
+.fin-h .drum{font-family:var(--display);font-size:clamp(40px,5vw,96px);animation:pulse .5s ease-in-out infinite alternate}
+.fin-h .winner{animation:boom .8s cubic-bezier(.2,1.4,.3,1) both}
+.rest .prow{animation:fadeup .5s both}
+@keyframes rise{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes fadeup{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes pulse{from{transform:scale(1);opacity:.75}to{transform:scale(1.06);opacity:1}}
+@keyframes boom{from{transform:scale(.4);opacity:0}to{transform:none;opacity:1}}
+@keyframes glow{50%{box-shadow:0 0 0 6px var(--paper),0 0 0 14px rgba(47,122,69,.35)}}
+@media (prefers-reduced-motion:reduce){.pod.in .blk,.pod.in .av,.pod.in .n,.fin-h .drum,.fin-h .winner,.rest .prow,.pod.win .av{animation:none}}
 .h1c{margin:0;font-family:var(--display);font-weight:400;font-size:clamp(40px,5vw,96px);line-height:1.04;letter-spacing:-.015em}
 
 /* ---------- setup ---------- */
@@ -405,6 +420,69 @@ async function hash(s) {
     return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 32);
   } catch { let h = 5381; for (const c of s) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0; return 'x' + h.toString(16); }
 }
+// final celebration: everyone follows the same timeline from room.finalAt
+const FIN = { third: 2.5, second: 5, drum: 7.5, win: 10.5 };
+const finEl = r => (r && r.finalAt ? (now() - r.finalAt) / 1000 : 999);
+const fired = new Set();
+function confetti(big) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const c = document.createElement('canvas'); c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:60';
+  document.body.appendChild(c); const x = c.getContext('2d');
+  const W = c.width = innerWidth * devicePixelRatio, H = c.height = innerHeight * devicePixelRatio;
+  const cols = ['#2f7a45', '#171615', '#f5f3ee', ...HUES.slice(0, 8).map(h => `oklch(0.75 0.14 ${h})`)];
+  const N = big ? 260 : 140, P = [];
+  for (let i = 0; i < N; i++) {
+    const side = i % 2 ? 1 : -1;
+    P.push({ x: side < 0 ? 0 : W, y: H * (0.55 + Math.random() * 0.2), vx: -side * (6 + Math.random() * 12) * devicePixelRatio, vy: -(14 + Math.random() * 16) * devicePixelRatio,
+      w: (6 + Math.random() * 8) * devicePixelRatio, h: (8 + Math.random() * 12) * devicePixelRatio, a: Math.random() * 6, va: (Math.random() - .5) * .4, c: cols[i % cols.length] });
+  }
+  const t0 = performance.now();
+  (function f(t) {
+    x.clearRect(0, 0, W, H);
+    for (const p of P) { p.vy += .45 * devicePixelRatio; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.a += p.va;
+      x.save(); x.translate(p.x, p.y); x.rotate(p.a); x.fillStyle = p.c; x.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.cos(p.a * 2)); x.restore(); }
+    if (t - t0 < 5500) requestAnimationFrame(f); else c.remove();
+  })(t0);
+}
+let AC = null;
+const audio = () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch {} return AC; };
+document.addEventListener('pointerdown', () => { if (S.mode === 'host') audio(); });
+const soundOn = () => localStorage.getItem('incro-sound') !== 'off';
+function drumroll(sec) {
+  const a = audio(); if (!a || !soundOn()) return;
+  const buf = a.createBuffer(1, Math.floor(a.sampleRate * .06), a.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2);
+  let t = 0, gap = .12; const t0 = a.currentTime + .05;
+  while (t < sec) {
+    const s = a.createBufferSource(); s.buffer = buf;
+    const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = .8;
+    const g = a.createGain(); g.gain.value = .25 + .75 * (t / sec);
+    s.connect(f).connect(g).connect(a.destination); s.start(t0 + t);
+    t += gap; gap = Math.max(.04, gap * .94);
+  }
+}
+function fanfare() {
+  const a = audio(); if (!a || !soundOn()) return;
+  const t0 = a.currentTime + .03;
+  [[523.25, 0, .16], [659.25, .16, .16], [783.99, .32, .16], [1046.5, .5, 1.3], [783.99, .5, 1.3], [659.25, .5, 1.3]].forEach(([fr, st, du]) => {
+    const o = a.createOscillator(), g = a.createGain(); o.type = 'triangle'; o.frequency.value = fr;
+    g.gain.setValueAtTime(0, t0 + st); g.gain.linearRampToValueAtTime(.22, t0 + st + .02); g.gain.exponentialRampToValueAtTime(.001, t0 + st + du);
+    o.connect(g).connect(a.destination); o.start(t0 + st); o.stop(t0 + st + du + .05);
+  });
+}
+setInterval(() => {
+  const r = S.room; if (!r || r.phase !== 'final' || !r.finalAt || !DB) return;
+  const el = finEl(r), key = (r.gid || '') + ':' + r.finalAt;
+  if (el < FIN.win + 1) render();
+  if (S.mode === 'host' && el >= FIN.drum && el < FIN.win && !fired.has(key + 'drum')) { fired.add(key + 'drum'); drumroll(FIN.win - el); }
+  if (el >= FIN.win && el < FIN.win + 6 && !fired.has(key + 'win')) {
+    fired.add(key + 'win');
+    const mine = ranking(r).find(p => p.id === S.pid);
+    if (S.mode === 'host') { fanfare(); confetti(true); }
+    else if (S.mode === 'player') confetti(mine?.rank === 1);
+  }
+}, 200);
+
 // pictures: shrunk in the browser, stored as img/<id>, loaded on demand
 const IMG = {}, IMG_LOADING = {};
 function imgUrl(id) {
@@ -645,9 +723,9 @@ async function primary() {
   else if (r.phase === 'write') await toGuess();
   else if (r.phase === 'guess') await reveal();
   else if (r.phase === 'reveal') { if (once('score' + r.qi)) await DB.update(`rooms/${S.code}`, { phase: 'score' }); }
-  else if (r.phase === 'score') { if (r.qi + 1 < r.total) await startQuestion(r.qi + 1); else if (once('final')) await DB.update(`rooms/${S.code}`, { phase: 'final' }); }
+  else if (r.phase === 'score') { if (r.qi + 1 < r.total) await startQuestion(r.qi + 1); else if (once('final')) await DB.update(`rooms/${S.code}`, { phase: 'final', finalAt: now() }); }
 }
-async function endGame() { if (S.room && S.room.phase !== 'final') await DB.update(`rooms/${S.code}`, { phase: 'final', deadline: null, grace: null }); }
+async function endGame() { if (S.room && S.room.phase !== 'final') await DB.update(`rooms/${S.code}`, { phase: 'final', finalAt: now(), deadline: null, grace: null }); }
 function primaryLabel(r) {
   const last = r.qi + 1 >= r.total;
   return { lobby: 'Start game →', write: 'Show answers now →', guess: 'Reveal →', reveal: 'Scoreboard →', score: last ? 'Final results →' : 'Next question →' }[r.phase] || '';
@@ -667,7 +745,7 @@ async function openRoom(reuse) {
   let code = reuse ? S.code : await freshCode();
   await DB.set(`vault/${S.H}/rooms/${code}`, { queue: q, created: now() });
   if (reuse && S.room) {
-    const u = { phase: 'lobby', qi: 0, total: q.length, timerOn, gid, cur: null, subs: null, options: null, guesses: null, results: null, deadline: null, grace: null, cmd: null };
+    const u = { phase: 'lobby', qi: 0, total: q.length, timerOn, gid, cur: null, subs: null, options: null, guesses: null, results: null, deadline: null, grace: null, cmd: null, finalAt: null };
     players(S.room).forEach(p => { u[`players/${p.id}/score`] = 0; });
     await DB.update(`rooms/${code}`, u);
   } else await DB.set(`rooms/${code}`, { phase: 'lobby', qi: 0, total: q.length, timerOn, gid, created: now() });
@@ -747,6 +825,9 @@ Object.assign(ACT, {
     if (S.mode === 'host') await endGame(); else await DB.set(`rooms/${S.code}/cmd/${uid()}`, { type: 'end' });
   },
   panel: () => { S.ui.panel = !S.ui.panel; render(); },
+  sound: () => { localStorage.setItem('incro-sound', soundOn() ? 'off' : 'on'); if (soundOn()) audio(); render(); },
+  skipFinal: async () => { await DB.update(`rooms/${S.code}`, { finalAt: now() - FIN.win * 1000 }); },
+  replayFinal: async () => { audio(); await DB.update(`rooms/${S.code}`, { finalAt: now() }); },
   kick: async d => {
     if (S.ui.kickId !== d.p) { S.ui.kickId = d.p; render(); setTimeout(() => { S.ui.kickId = null; render(); }, 4000); return; }
     S.ui.kickId = null; await DB.remove(`rooms/${S.code}/players/${d.p}`);
@@ -885,7 +966,7 @@ function hostView() {
       <div style="display:flex;flex-direction:column;gap:12px"><span class="kick">Players · ${ps.length} of ${MAX_PLAYERS}</span>
       ${ps.length ? `<div class="pgrid">${ps.map(p => `<div class="pcard" data-k="${p.id}">${avatar(p)}<span class="n">${esc(p.name)}</span><button class="x ${S.ui.kickId === p.id ? 'red' : ''}" data-act="kick" data-p="${p.id}" title="Remove player">${S.ui.kickId === p.id ? '?' : '×'}</button></div>`).join('')}</div>` : `<p class="empty">Waiting for the first player…</p>`}</div></main>
       <footer class="bar"><div class="left"><span class="joinhint">${r.total} questions · ${r.timerOn ? `timer on (${T_WRITE} s / ${T_GUESS} s)` : 'no timer'}</span></div>
-      <div class="right"><button class="btn link" data-act="toSetup">Change questions</button><button class="btn link" data-act="panel">Host panel</button><button class="btn" data-act="primary" ${canPrimary(r) ? '' : 'disabled'}>${ps.length < 2 ? 'Need 2 players' : 'Start game →'}</button></div></footer>`;
+      <div class="right"><button class="btn link" data-act="sound">Sound ${soundOn() ? 'on' : 'off'}</button><button class="btn link" data-act="toSetup">Change questions</button><button class="btn link" data-act="panel">Host panel</button><button class="btn" data-act="primary" ${canPrimary(r) ? '' : 'disabled'}>${ps.length < 2 ? 'Need 2 players' : 'Start game →'}</button></div></footer>`;
   } else if (r.phase === 'write') {
     body = `<main class="m center"><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><span class="kick">Write a fake answer good enough to fool the room</span>${x2}</div>
       <h1 class="q-big">${esc(r.cur?.q)}</h1>
@@ -904,13 +985,22 @@ function hostView() {
       <div class="rank">${ranking(r).map(p => { const d = res?.deltas?.[p.id] || 0; return `<div class="rrow" data-k="${p.id}"><span class="rk">${p.rank}</span>${avatar(p)}<span class="n">${esc(p.name)}</span><span class="d">${d ? '+' + d : ''}</span><span class="sc">${p.score || 0}</span></div>`; }).join('')}</div></main>
       ${hostBar(r, null)}`;
   } else if (r.phase === 'final') {
-    const rk = ranking(r), top = rk.slice(0, 3), H = { 1: '240px', 2: '170px', 3: '120px' };
-    const pod = [top[1], top[0], top[2]].filter(Boolean);
+    const rk = ranking(r), top = rk.slice(0, 3), el = finEl(r);
+    const H = ['240px', '170px', '120px'], at = [FIN.win, FIN.second, FIN.third];
     const win = rk.filter(p => p.rank === 1).map(p => p.name);
-    body = `<main class="m" style="max-width:1400px;width:100%;margin:0 auto"><div style="text-align:center;display:flex;flex-direction:column;gap:10px"><span class="kick">Final results</span><h1 class="h1c">${win.length > 1 ? `A tie: ${esc(win.join(' & '))}` : win.length ? `${esc(win[0])} wins` : 'Game over'}</h1></div>
-      <div class="podium">${pod.map(p => `<div class="pod" data-k="${p.id}">${avatar(p, 'l')}<span class="n">${esc(p.name)}</span><div class="blk" style="height:${H[Math.min(p.rank, 3)]}"><span class="rk">${ord(p.rank)}</span><span class="sc">${p.score || 0} pts</span></div></div>`).join('')}</div>
-      <div style="max-width:900px;width:100%;margin:0 auto">${rk.slice(3).map(p => `<div class="prow" data-k="${p.id}"><span class="rk">${p.rank}</span>${avatar(p, 's')}<span>${esc(p.name)}</span><span class="sc">${p.score || 0}</span></div>`).join('')}</div></main>
-      <footer class="bar"><div class="left"><span class="joinhint">Thanks for playing · Business &amp; Arts</span></div><div class="right"><button class="btn" data-act="toSetup">Play again →</button></div></footer>`;
+    let head;
+    if (el < FIN.drum) head = `<span class="kick">Final results</span><h1 class="h1c">Who takes it?</h1>`;
+    else if (el < FIN.win) head = `<span class="kick">Final results</span><div class="drum">And the winner is…</div>`;
+    else head = `<span class="kick">Final results · ${r.total} questions</span><h1 class="h1c winner">${win.length > 1 ? `A tie! ${esc(win.join(' & '))}` : win.length ? `${esc(win[0])} wins!` : 'Game over'}</h1>`;
+    const col = i => {
+      const p = top[i]; if (!p) return '';
+      if (el < at[i]) return `<div class="pod wait" data-k="w${i}"><span class="av l" style="visibility:hidden">?</span><span class="n">&nbsp;</span><div class="blk" style="height:${H[i]}"><span class="rk">?</span></div></div>`;
+      return `<div class="pod in ${i === 0 ? 'win' : ''}" data-k="${p.id}">${avatar(p, 'l')}<span class="n">${esc(p.name)}</span><div class="blk" style="height:${H[i]}"><span class="rk">${ord(p.rank)}</span><span class="sc">${p.score || 0} pts</span></div></div>`;
+    };
+    body = `<main class="m" style="max-width:1400px;width:100%;margin:0 auto"><div class="fin-h" data-k="h${el < FIN.drum ? 0 : el < FIN.win ? 1 : 2}">${head}</div>
+      <div class="podium">${col(1)}${col(0)}${col(2)}</div>
+      <div class="rest" style="max-width:900px;width:100%;margin:0 auto">${rk.slice(3).map((p, i) => `<div class="prow" data-k="${p.id}" style="animation-delay:${i * .12}s"><span class="rk">${p.rank}</span>${avatar(p, 's')}<span>${esc(p.name)}</span><span class="sc">${p.score || 0}</span></div>`).join('')}</div></main>
+      <footer class="bar"><div class="left"><span class="joinhint">Thanks for playing · Business &amp; Arts</span></div><div class="right"><button class="btn link" data-act="sound">Sound ${soundOn() ? 'on' : 'off'}</button>${el < FIN.win ? `<button class="btn link" data-act="skipFinal">Skip to winner</button>` : `<button class="btn link" data-act="replayFinal">Replay reveal</button>`}<button class="btn" data-act="toSetup">Play again →</button></div></footer>`;
   }
   return `<div class="scr">${hostTop(r)}${body}${S.ui.panel ? `<div class="ov"><div class="in2">${panelHTML(false)}</div></div>` : ''}</div>`;
 }
@@ -1039,10 +1129,14 @@ function playerView() {
       <div class="lines">${lines.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
       <span class="kick muted" style="margin-top:8px">The answers</span>
       <div class="pick-list">${optionsOf(r).map((o, i) => { const gs = ps.filter(p => g[p.id] === o.id); return `<div class="popt ${o.id === res?.truthId ? 'truth' : ''}" data-k="${o.id}"><span class="l">${LET[i]}</span><span class="t">${esc(o.text)}</span><span class="who">${gs.map(p => avatar(p, 's')).join('')}</span></div>`; }).join('')}</div>`;
+  } else if (r.phase === 'final' && finEl(r) < FIN.win) {
+    const el = finEl(r);
+    main = `<div class="center-col" style="text-align:center;align-items:center"><span class="kick">Final results</span>
+      ${el < FIN.drum ? `<h1 class="pq">Look at the screen.</h1><p class="muted">The podium is being revealed.</p>` : `<div class="fin-h"><div class="drum" style="font-size:44px">And the winner is…</div></div>`}</div>`;
   } else if (r.phase === 'score' || r.phase === 'final') {
     const rk = ranking(r), mine = rk.find(p => p.id === S.pid);
     main = `<span class="kick">${r.phase === 'final' ? 'Final results' : `After question ${r.qi + 1} of ${r.total}`}</span>
-      <h1 class="pq">${r.phase === 'final' ? (mine?.rank === 1 ? 'You won.' : `You finished ${ord(mine?.rank || 0)}.`) : `You're ${ord(mine?.rank || 0)} with ${mine?.score || 0} points.`}</h1>
+      ${r.phase === 'final' && mine?.rank === 1 ? `<div class="big fin-h" style="align-items:flex-start;min-height:0"><span class="winner" style="display:block">You won!</span></div><p class="muted" style="margin:0">${mine.score || 0} points. The room is yours.</p>` : `<h1 class="pq">${r.phase === 'final' ? `You finished ${ord(mine?.rank || 0)} with ${mine?.score || 0} points.` : `You're ${ord(mine?.rank || 0)} with ${mine?.score || 0} points.`}</h1>`}
       <div>${rk.map(p => `<div class="prow ${p.id === S.pid ? 'me' : ''}" data-k="${p.id}"><span class="rk">${p.rank}</span>${avatar(p, 's')}<span>${esc(p.name)}</span><span class="sc">${p.score || 0}</span></div>`).join('')}</div>
       ${r.phase === 'final' ? `<p class="muted">Thanks for playing with Business &amp; Arts.</p>` : '<p class="muted">Next question coming up on the screen.</p>'}`;
   }
