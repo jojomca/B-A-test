@@ -65,6 +65,9 @@ button:disabled{opacity:.35;cursor:not-allowed}
 .in.sm{font-size:18px;border-bottom-width:1px}
 textarea.in{resize:vertical;line-height:1.3}
 .err{color:var(--red);font-size:15px;min-height:20px}
+.pw{position:relative;width:100%}
+.pw .in{padding-right:64px}
+.pw .eye{position:absolute;right:0;bottom:8px;background:none;border:0;font-size:12px;letter-spacing:.12em;text-transform:uppercase;font-weight:600;color:var(--mute);padding:8px 0 8px 10px}
 .thumb{width:72px;height:72px;object-fit:cover;border:1px solid var(--line);display:block;background:var(--card)}
 .imgrow{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .filebtn{cursor:pointer}
@@ -141,6 +144,7 @@ textarea.in{resize:vertical;line-height:1.3}
 .rrow .rk{font-family:var(--serif);font-style:italic;font-size:28px}
 .rrow .n{font-size:clamp(20px,1.9vw,32px);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rrow .d{font-size:18px;font-weight:600;color:var(--green);min-width:56px;text-align:right}
+.rrow.top1 .rk,.rrow.top1 .n{color:var(--green)}
 .rrow .sc{font-family:var(--display);font-size:clamp(32px,3vw,54px);min-width:80px;text-align:right;font-variant-numeric:tabular-nums}
 .podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end;max-width:900px;width:100%;margin:0 auto}
 .pod{display:flex;flex-direction:column;align-items:center;gap:12px}
@@ -456,7 +460,7 @@ async function hash(s) {
   } catch { let h = 5381; for (const c of s) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0; return 'x' + h.toString(16); }
 }
 // final celebration: everyone follows the same timeline from room.finalAt
-const FIN = { third: 2.5, second: 5, drum: 7.5, win: 10.5 };
+const FIN = { third: 2.5, second: 5, drum: 7.5, win: 10.5, board: 18 };
 const finEl = r => (r && r.finalAt ? (now() - r.finalAt) / 1000 : 999);
 const fired = new Set();
 function confetti(big) {
@@ -508,7 +512,7 @@ function fanfare() {
 setInterval(() => {
   const r = S.room; if (!r || r.phase !== 'final' || !r.finalAt || !DB) return;
   const el = finEl(r), key = (r.gid || '') + ':' + r.finalAt;
-  if (el < FIN.win + 1) render();
+  if (el < FIN.board + 1) render();
   if (S.mode === 'host' && el >= FIN.drum && el < FIN.win && !fired.has(key + 'drum')) { fired.add(key + 'drum'); drumroll(FIN.win - el); }
   if (el >= FIN.win && el < FIN.win + 6 && !fired.has(key + 'win')) {
     fired.add(key + 'win');
@@ -748,16 +752,16 @@ async function primary() {
   if (r.phase === 'lobby') { if (canPrimary(r)) await startQuestion(0); }
   else if (r.phase === 'write') await toGuess();
   else if (r.phase === 'guess') await reveal();
-  else if (r.phase === 'reveal') { if (once('score' + r.qi)) await DB.update(`rooms/${S.code}`, { phase: 'score', autoAt: now() + AUTO_SCORE * 1000 }); }
+  else if (r.phase === 'reveal') { if (r.qi + 1 >= r.total) { if (once('final')) await DB.update(`rooms/${S.code}`, { phase: 'final', finalAt: now(), autoAt: null }); } else if (once('score' + r.qi)) await DB.update(`rooms/${S.code}`, { phase: 'score', autoAt: now() + AUTO_SCORE * 1000 }); }
   else if (r.phase === 'score') { if (r.qi + 1 < r.total) await startQuestion(r.qi + 1); else if (once('final')) await DB.update(`rooms/${S.code}`, { phase: 'final', finalAt: now(), autoAt: null }); }
 }
 async function endGame() { if (S.room && S.room.phase !== 'final') await DB.update(`rooms/${S.code}`, { phase: 'final', finalAt: now(), deadline: null, grace: null, autoAt: null }); }
 function primaryLabel(r) {
   const last = r.qi + 1 >= r.total;
-  return { lobby: 'Start game →', write: 'Show answers now →', guess: 'Reveal →', reveal: 'Scoreboard →', score: last ? 'Final results →' : 'Next question →' }[r.phase] || '';
+  return { lobby: 'Start game →', write: 'Show answers now →', guess: 'Reveal →', reveal: last ? 'Final results →' : 'Scoreboard →', score: last ? 'Final results →' : 'Next question →' }[r.phase] || '';
 }
 const canPrimary = r => r.phase !== 'lobby' || players(r).length >= 2;
-const autoHint = r => r.autoAt && r.autoAt > now() ? `<span class="joinhint">${r.phase === 'reveal' ? 'Scoreboard' : r.qi + 1 >= r.total ? 'Final results' : 'Next question'} in <b data-deadline="${r.autoAt}" data-fmt="s">${fmtLeft(r.autoAt, 's')}</b></span>` : '';
+const autoHint = r => r.autoAt && r.autoAt > now() ? `<span class="joinhint">${r.phase === 'reveal' && r.qi + 1 < r.total ? 'Scoreboard' : r.qi + 1 >= r.total ? 'Final results' : 'Next question'} in <b data-deadline="${r.autoAt}" data-fmt="s">${fmtLeft(r.autoAt, 's')}</b></span>` : '';
 
 async function freshCode() {
   const L = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -830,6 +834,7 @@ Object.assign(ACT, {
   backToGame: () => go('game'),
   logout: async () => { try { await api('POST', 'logout'); } catch {} S.token = null; S.user = null; localStorage.removeItem('incro-token'); go('home'); },
   lmode: d => { S.ui.lmode = d.m; S.ui.err = ''; render(); },
+  togglePw: () => { S.ui.showPw = !S.ui.showPw; render(); },
   auth: async () => {
     const name = (S.ui.ln || '').trim(), pass = S.ui.lp || '', reg = S.ui.lmode === 'register';
     if (!name || !pass) { S.ui.err = 'Enter a username and a password.'; return render(); }
@@ -918,8 +923,9 @@ Object.assign(ACT, {
   },
   panel: () => { S.ui.panel = !S.ui.panel; render(); },
   sound: () => { localStorage.setItem('incro-sound', soundOn() ? 'off' : 'on'); if (soundOn()) audio(); render(); },
-  skipFinal: async () => { await DB.update(`rooms/${S.code}`, { finalAt: now() - FIN.win * 1000 }); },
-  replayFinal: async () => { audio(); await DB.update(`rooms/${S.code}`, { finalAt: now() }); },
+  skipFinal: async () => { S.ui.finView = null; await DB.update(`rooms/${S.code}`, { finalAt: now() - FIN.win * 1000 }); },
+  replayFinal: async () => { audio(); S.ui.finView = null; await DB.update(`rooms/${S.code}`, { finalAt: now() }); },
+  finView: d => { S.ui.finView = d.v; render(); },
   kick: async d => {
     if (S.ui.kickId !== d.p) { S.ui.kickId = d.p; render(); setTimeout(() => { S.ui.kickId = null; render(); }, 4000); return; }
     S.ui.kickId = null; await DB.remove(`rooms/${S.code}/players/${d.p}`);
@@ -976,6 +982,9 @@ function homeView() {
     <ul class="rules"><li><span>i.</span>Everyone gets a strange question and writes a fake answer that sounds true.</li><li><span>ii.</span>All fakes appear next to the real answer. Pick the one you think is the truth.</li><li><span>iii.</span>+${PTS_RIGHT} for finding the truth, +${PTS_FOOL} for every player who falls for your fake.</li></ul>
   </div></main></div>`;
 }
+function pwField(key, ph, ac, enter, act = 'auth', cls = '') {
+  return `<div class="pw"><input class="in ${cls}" type="${S.ui.showPw ? 'text' : 'password'}" data-bind="${key}" ${enter || act !== 'auth' ? `data-enter="${act}"` : ''} placeholder="${esc(ph)}" autocomplete="${ac}" autocapitalize="off" spellcheck="false" value="${esc(S.ui[key] || '')}"><button type="button" class="eye" data-act="togglePw" aria-label="${S.ui.showPw ? 'Hide password' : 'Show password'}">${S.ui.showPw ? 'Hide' : 'Show'}</button></div>`;
+}
 function loginView() {
   const reg = S.ui.lmode === 'register';
   return `<div class="scr">${appTop()}<main class="m"><div class="gate" style="padding-top:0">
@@ -983,8 +992,8 @@ function loginView() {
     <h1>${reg ? 'Create your free account' : 'Welcome back'}</h1>
     <p class="note">${reg ? 'You need an account only to create your own question packs. Playing and hosting work without one.' : 'Log in to edit your question packs.'}</p>
     <input class="in" data-bind="ln" value="${esc(S.ui.ln || '')}" placeholder="Username" autocomplete="username" autocapitalize="off">
-    <input class="in" type="password" data-bind="lp" ${reg ? '' : 'data-enter="auth"'} placeholder="Password${reg ? ' (at least 8 characters)' : ''}" autocomplete="${reg ? 'new-password' : 'current-password'}" value="">
-    ${reg ? `<input class="in" type="password" data-bind="lp2" data-enter="auth" placeholder="Repeat password" autocomplete="new-password" value="">` : ''}
+    ${pwField('lp', `Password${reg ? ' (at least 8 characters)' : ''}`, reg ? 'new-password' : 'current-password', !reg)}
+    ${reg ? pwField('lp2', 'Repeat password', 'new-password', true) : ''}
     <div class="err">${esc(S.ui.err || '')}</div>
     <button class="btn" data-act="auth" ${S.ui.busy ? 'disabled' : ''}>${S.ui.busy ? 'One moment…' : reg ? 'Create account →' : 'Log in →'}</button>
     ${reg ? '<p class="note">There is no email reset, so keep your password somewhere safe.</p>' : ''}
@@ -1032,7 +1041,7 @@ function editView() {
       </div>
       <div class="qlist">${rows || '<p class="empty">No questions yet. Write the first one above. Tip: true facts that sound made up work best.</p>'}</div>
       <details class="imp"><summary>Import questions from the old version (host key)</summary>
-        <div class="row"><input class="in sm" type="password" data-bind="oldKey" data-enter="importOld" placeholder="Old host key" value=""><button class="btn sm" data-act="importOld">Import</button></div></details>
+        <div class="row"><div style="flex:1;min-width:200px">${pwField('oldKey', 'Old host key', 'off', false, 'importOld', 'sm')}</div><button class="btn sm" data-act="importOld">Import</button></div></details>
     </section>
     <aside class="side">
       <span class="kick">Pack details</span>
@@ -1144,20 +1153,22 @@ function hostView() {
   } else if (r.phase === 'final') {
     const rk = ranking(r), top = rk.slice(0, 3), el = finEl(r);
     const H = ['240px', '170px', '120px'], at = [FIN.win, FIN.second, FIN.third];
-    const win = rk.filter(p => p.rank === 1).map(p => p.name);
+    const win = rk.filter(p => p.rank === 1).map(p => p.name), res = resultOf(r);
+    const showBoard = el >= FIN.win && (S.ui.finView ? S.ui.finView === 'board' : el >= FIN.board);
     let head;
     if (el < FIN.drum) head = `<span class="kick">Final results</span><h1 class="h1c">Who takes it?</h1>`;
     else if (el < FIN.win) head = `<span class="kick">Final results</span><div class="drum">And the winner is…</div>`;
+    else if (showBoard) head = `<span class="kick">Final results · ${r.total} questions</span><h1 class="h1c">Final scoreboard</h1>`;
     else head = `<span class="kick">Final results · ${r.total} questions</span><h1 class="h1c winner">${win.length > 1 ? `A tie! ${esc(win.join(' & '))}` : win.length ? `${esc(win[0])} wins!` : 'Game over'}</h1>`;
     const col = i => {
       const p = top[i]; if (!p) return '';
       if (el < at[i]) return `<div class="pod wait" data-k="w${i}"><span class="av l" style="visibility:hidden">?</span><span class="n">&nbsp;</span><div class="blk" style="height:${H[i]}"><span class="rk">?</span></div></div>`;
       return `<div class="pod in ${i === 0 ? 'win' : ''}" data-k="${p.id}">${avatar(p, 'l')}<span class="n">${esc(p.name)}</span><div class="blk" style="height:${H[i]}"><span class="rk">${ord(p.rank)}</span><span class="sc">${p.score || 0} pts</span></div></div>`;
     };
-    body = `<main class="m" style="max-width:1400px;width:100%;margin:0 auto"><div class="fin-h" data-k="h${el < FIN.drum ? 0 : el < FIN.win ? 1 : 2}">${head}</div>
-      <div class="podium">${col(1)}${col(0)}${col(2)}</div>
-      <div class="rest" style="max-width:900px;width:100%;margin:0 auto">${rk.slice(3).map((p, i) => `<div class="prow" data-k="${p.id}" style="animation-delay:${i * .12}s"><span class="rk">${p.rank}</span>${avatar(p, 's')}<span>${esc(p.name)}</span><span class="sc">${p.score || 0}</span></div>`).join('')}</div></main>
-      <footer class="bar"><div class="left"><span class="joinhint">Thanks for playing Incro</span></div><div class="right"><button class="btn link" data-act="sound">Sound ${soundOn() ? 'on' : 'off'}</button>${el < FIN.win ? `<button class="btn link" data-act="skipFinal">Skip to winner</button>` : `<button class="btn link" data-act="replayFinal">Replay reveal</button>`}<button class="btn" data-act="goBrowse">Play again →</button></div></footer>`;
+    body = `<main class="m" style="max-width:1400px;width:100%;margin:0 auto"><div class="fin-h" data-k="h${el < FIN.drum ? 0 : el < FIN.win ? 1 : showBoard ? 3 : 2}">${head}</div>
+ ${showBoard ? `<div class="rank" data-k="board" style="max-width:1100px;width:100%;margin:0 auto">${rk.map((p, i) => { const d = res?.deltas?.[p.id] || 0; return `<div class="rrow ${p.rank === 1 ? 'top1' : ''}" data-k="b${p.id}" style="animation:fadeup .5s ${i * .08}s both"><span class="rk">${p.rank}</span>${avatar(p)}<span class="n">${esc(p.name)}</span><span class="d">${d ? '+' + d : ''}</span><span class="sc">${p.score || 0}</span></div>`; }).join('')}</div>` : `<div class="podium">${col(1)}${col(0)}${col(2)}</div>
+      <div class="rest" style="max-width:900px;width:100%;margin:0 auto">${rk.slice(3).map((p, i) => `<div class="prow" data-k="${p.id}" style="animation-delay:${i * .12}s"><span class="rk">${p.rank}</span>${avatar(p, 's')}<span>${esc(p.name)}</span><span class="sc">${p.score || 0}</span></div>`).join('')}</div>`}</main>
+      <footer class="bar"><div class="left"><span class="joinhint">Thanks for playing Incro</span></div><div class="right"><button class="btn link" data-act="sound">Sound ${soundOn() ? 'on' : 'off'}</button>${el < FIN.win ? `<button class="btn link" data-act="skipFinal">Skip to winner</button>` : `<button class="btn link" data-act="finView" data-v="${showBoard ? 'podium' : 'board'}">${showBoard ? 'Show podium' : 'Show scoreboard'}</button><button class="btn link" data-act="replayFinal">Replay reveal</button>`}<button class="btn" data-act="goBrowse">Play again →</button></div></footer>`;
   }
   return `<div class="scr">${hostTop(r)}${body}${S.ui.panel ? `<div class="ov"><div class="in2">${panelHTML(false)}</div></div>` : ''}</div>`;
 }
@@ -1301,7 +1312,7 @@ function playerView() {
   if (r.phase === 'reveal') main += `<p class="muted" style="margin:0">${autoHint(r)}</p>`;
   if (ps[0]?.id === S.pid) {
     if (r.phase === 'lobby') foot = `<button class="btn wide" data-act="vipGo" ${ps.length >= 2 ? '' : 'disabled'}>${ps.length >= 2 ? `Start the game (${ps.length} players) →` : 'Waiting for one more player…'}</button><p class="note" style="margin:0;text-align:center">You joined first, so you lead the game.</p>`;
-    else if (r.phase === 'reveal' || r.phase === 'score') foot += `<button class="btn ghost wide" data-act="vipGo">${r.phase === 'reveal' ? 'Scoreboard' : r.qi + 1 >= r.total ? 'Final results' : 'Next question'} now →</button>`;
+    else if (r.phase === 'reveal' || r.phase === 'score') foot += `<button class="btn ghost wide" data-act="vipGo">${r.qi + 1 >= r.total ? 'Final results' : r.phase === 'reveal' ? 'Scoreboard' : 'Next question'} now →</button>`;
     else if ((r.phase === 'write' || r.phase === 'guess') && !r.timerOn) foot += `<button class="btn link" data-act="vipGo" style="align-self:center">Don't wait for the others →</button>`;
   }
   return `<div class="ph">${top}<main class="pm">${main}</main>${foot ? `<div class="pfoot">${foot}</div>` : ''}</div>`;
