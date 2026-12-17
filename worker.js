@@ -1,4 +1,4 @@
-import { SEED_PACKS } from './seed.js';
+import { SEED_PACKS, SEED_IMGS } from './seed.js';
 // Incro on Cloudflare Workers.
 // - Static files from ./public
 // - /ws      realtime sync for live games (rooms/<code>, vault/<secret>, img/<id>)
@@ -58,6 +58,7 @@ export class Hub {
     if (!ID_RE.test(id)) return new Response('Not found', { status: 404 });
     const v = this.cache.get('img/' + id) ?? await this.ctx.storage.get('img/' + id);
     const m = typeof v === 'string' && v.match(/^data:(image\/[a-z+.-]+);base64,(.+)$/);
+    if (!m && SEED_IMGS[id]) return new Response(null, { status: 302, headers: { location: SEED_IMGS[id], 'cache-control': 'public, max-age=86400' } });
     if (!m) return new Response('Not found', { status: 404 });
     const bin = atob(m[2]); const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -178,13 +179,26 @@ export class Hub {
 
   async seed(idx) {
     for (const sp of SEED_PACKS) {
-      if (await this.ctx.storage.get('seed:' + sp.id)) continue;
-      if (!idx[sp.id]) {
-        const pack = this.sanitize({ title: sp.title, desc: sp.desc, public: true, questions: sp.questions.map(([q, a], i) => ({ id: sp.id + i, q, a })) }, null);
+      const v = sp.version || 1, done = await this.ctx.storage.get('seed:' + sp.id);
+      if (done && done >= v) continue;
+      const qs = sp.questions.map(([q, a, img, credit], i) => ({ id: sp.id + i, q, a, img: img || null, credit: img ? credit || null : null }));
+      const old = done ? await this.ctx.storage.get('p:' + sp.id) : null;
+      if (!done && !idx[sp.id]) {
+        const pack = this.sanitize({ title: sp.title, desc: sp.desc, public: true, questions: qs }, null);
         Object.assign(pack, { id: sp.id, owner: 'Incro', ownerKey: 'incro', created: Date.now(), plays: 0, featured: true });
         await this.savePack(pack, idx);
+      } else if (old) {
+        // update: add new questions, add pictures where a question still has none
+        const have = new Map(old.questions.map(q => [q.id, q]));
+        const merged = old.questions.map(q => {
+          const n = qs.find(x => x.id === q.id);
+          return n && !q.img && n.img ? { ...q, img: n.img, credit: n.credit } : q;
+        });
+        for (const n of qs) if (!have.has(n.id)) merged.push(n);
+        const next = this.sanitize({ questions: merged }, old);
+        await this.savePack(next, idx, true);
       }
-      await this.ctx.storage.put('seed:' + sp.id, 1);
+      await this.ctx.storage.put('seed:' + sp.id, v);
     }
   }
 

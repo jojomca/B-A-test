@@ -645,55 +645,68 @@ async function shrinkFrom(url, remote) {
 
 // ---- picture finder: free, openly licensed pictures from Wikimedia Commons
 const STOP = new Set('a an the of in on at to for and or but with by from as is was were be been are it its this that these those what which who whom whose why how when where once ever only one first most more than into his her their our your my has have had do does did not no can could would should will just about after before during over under also very famous called name named known used become became got get gets thing things what\'s who\'s ___'.split(' '));
-function picQuery(q, a) {
-  const clean = t => String(t || '').replace(/_+/g, ' ').replace(/[^\p{L}\p{N}\s'-]/gu, ' ').replace(/\s+/g, ' ').trim();
-  const keys = t => clean(t).split(' ').filter(w => w.length > 2 && !STOP.has(w.toLowerCase()) && !/^\d+$/.test(w));
-  const ans = clean(a), qk = keys(q), ak = keys(a), out = [];
-  if (ans && ans.split(' ').length <= 3) out.push(ans);
-  if (qk.length) out.push(qk.slice(-3).join(' '));
-  if (qk.length > 3) out.push(qk.slice(0, 3).join(' '));
-  if (ak.length) out.push(ak.slice(0, 3).join(' '));
-  if (qk.length > 1) out.push(qk.slice(-2).join(' '));
+const cleanWords = t => String(t || '').replace(/_+/g, ' ').replace(/[^\p{L}\p{N}\s'-]/gu, ' ').replace(/\s+/g, ' ').trim();
+const keyWords = t => cleanWords(t).split(' ').map(w => w.replace(/'s$/i, '')).filter(w => w.length > 2 && !STOP.has(w.toLowerCase()));
+const WIKI = 'https://en.wikipedia.org/w/api.php?', COMMONS = 'https://commons.wikimedia.org/w/api.php?';
+const getJson = async (base, params) => { const r = await fetch(base + new URLSearchParams({ format: 'json', origin: '*', ...params })); if (!r.ok) throw new Error('search failed'); return r.json(); };
+const sorted = j => Object.values(j.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
+function toPic(p) {
+  const ii = p.imageinfo?.[0]; if (!ii || !/jpeg|png|webp/.test(ii.mime || '') || !ii.thumburl) return null;
+  const m = ii.extmetadata || {};
+  const who = textOf(m.Artist?.value).replace(/^(Unknown author)+$/i, 'Unknown author').slice(0, 80), lic = textOf(m.LicenseShortName?.value).slice(0, 40);
+  const thumb = ii.thumburl.split('?')[0];
+  const big = ii.width > 960 ? thumb.replace(/\/\d+px-/, '/960px-') : ii.url.split('?')[0];
+  return { file: p.title, thumb, big, orig: ii.url.split('?')[0], credit: [who, lic].filter(Boolean).join(', ') || 'Wikimedia Commons' };
+}
+const II = { prop: 'imageinfo', iiprop: 'url|extmetadata|mime|size', iiurlwidth: '500' };
+// lead pictures of the Wikipedia articles that match the words: usually the most fitting pictures
+async function wikiPics(words) {
+  const j = await getJson(WIKI, { action: 'query', generator: 'search', gsrsearch: words, gsrlimit: '8', prop: 'pageimages', piprop: 'name', pilicense: 'free' });
+  const arts = sorted(j).filter(p => p.pageimage && !/logo|flag|coat_of_arms|seal_of|_map|locator/i.test(p.pageimage));
+  const files = [...new Set(arts.map(p => 'File:' + p.pageimage))].slice(0, 8);
+  const top = sorted(j)[0]?.title || '';
+  if (!files.length) return { pics: [], top };
+  const k = await getJson(COMMONS, { action: 'query', titles: files.join('|'), ...II });
+  const byTitle = {}; for (const p of Object.values(k.query?.pages || {})) byTitle[p.title] = p;
+  const norm = {}; for (const n of (k.query?.normalized || [])) norm[n.from] = n.to;
+  return { pics: files.map(f => byTitle[norm[f] || f]).filter(Boolean).map(toPic).filter(Boolean), top };
+}
+async function commonsPics(words, n = 12) {
+  return sorted(await getJson(COMMONS, { action: 'query', generator: 'search', gsrsearch: `${words} filetype:bitmap`, gsrnamespace: '6', gsrlimit: String(n), ...II })).map(toPic).filter(Boolean);
+}
+// tries several word sets: Wikipedia articles first, then Commons search for the best article's name
+async function findAll(tries) {
+  const out = [], seen = new Set(), add = list => { for (const p of list) if (!seen.has(p.file) && out.length < 12) { seen.add(p.file); out.push(p); } };
+  let top = '';
+  for (const t of tries) {
+    if (out.length >= 4) break;
+    try { const w = await wikiPics(t); add(w.pics); top = top || w.top; } catch (e) { if (!out.length && t === tries[tries.length - 1]) throw e; }
+  }
+  for (const t of [top, ...tries].filter(Boolean)) {
+    if (out.length >= 12) break;
+    add(await commonsPics(t));
+  }
+  return { pics: out, used: tries[0] || top };
+}
+function picTries(q, a) {
+  const qk = keyWords(q), ak = keyWords(a), out = [];
+  if (qk.length || ak.length) out.push([...qk.slice(0, 5), ...ak.slice(0, 3)].join(' '));
+  if (qk.length) out.push(qk.slice(0, 6).join(' '));
+  if (ak.length) out.push(ak.slice(0, 4).join(' '));
+  if (qk.length > 2) out.push(qk.slice(-3).join(' '));
   return [...new Set(out.filter(Boolean))];
 }
 const textOf = html => { const d = document.createElement('div'); d.innerHTML = String(html || ''); return (d.textContent || '').replace(/\s+/g, ' ').trim(); };
-async function commons(q, n = 12) {
-  const u = 'https://commons.wikimedia.org/w/api.php?' + new URLSearchParams({
-    action: 'query', format: 'json', origin: '*', generator: 'search', gsrsearch: `${q} filetype:bitmap`, gsrnamespace: '6',
-    gsrlimit: String(n), prop: 'imageinfo', iiprop: 'url|extmetadata|mime|size', iiurlwidth: '500'
-  });
-  const res = await fetch(u); if (!res.ok) throw new Error('search failed');
-  const j = await res.json();
-  return Object.values(j.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0)).map(p => {
-    const ii = p.imageinfo?.[0]; if (!ii || !/jpeg|png|webp/.test(ii.mime || '') || !ii.thumburl) return null;
-    const m = ii.extmetadata || {};
-    const who = textOf(m.Artist?.value).slice(0, 80), lic = textOf(m.LicenseShortName?.value).slice(0, 40);
-    const big = ii.width > 1280 ? ii.thumburl.replace(/\/\d+px-/, '/1280px-') : ii.url;
-    return { thumb: ii.thumburl, big, orig: ii.url, credit: [who || 'Wikimedia Commons', lic].filter(Boolean).join(', ') };
-  }).filter(Boolean);
-}
-async function runFind(key, q) {
-  S.ui.find = { key, q, loading: true, results: [], err: '' }; render();
-  try {
-    let r = q ? await commons(q) : [];
-    S.ui.find = { key, q, loading: false, results: r, err: '' };
-  } catch { S.ui.find = { key, q, loading: false, results: [], err: 'Could not reach the picture search. You can still upload your own.' }; }
+const FIND_ERR = 'Could not reach the picture search. Check the connection, or upload your own picture.';
+async function runFind(key, tries, label) {
+  S.ui.find = { key, q: label, loading: true, results: [], err: '' }; render();
+  let f;
+  try { const r = await findAll(tries); f = { key, q: label, loading: false, results: r.pics, err: '' }; }
+  catch (e) { console.warn('picture search', e); f = { key, q: label, loading: false, results: [], err: FIND_ERR }; }
+  if (S.ui.find?.key === key) S.ui.find = f;
   render();
 }
-async function autoFind(key, qText, aText) {
-  const tries = picQuery(qText, aText);
-  S.ui.find = { key, q: tries[0] || '', loading: true, results: [], err: '', auto: true }; render();
-  try {
-    let best = [], used = tries[0] || '';
-    for (const t of tries.slice(0, 4)) {
-      const r = await commons(t);
-      if (r.length > best.length) { best = r; used = t; }
-      if (best.length >= 4) break;
-    }
-    if (S.ui.find?.key === key) S.ui.find = { key, q: used, loading: false, results: best, err: '', auto: true };
-  } catch { if (S.ui.find?.key === key) S.ui.find = { key, q: tries[0] || '', loading: false, results: [], err: 'Could not reach the picture search. You can still upload your own.' }; }
-  render();
-}
+const autoFind = (key, q, a) => { const t = picTries(q, a); return runFind(key, t, t[0] || ''); };
 let findTimer = null;
 const FIND_SRC = { nimg: ['nq', 'na'], eimg: ['eq', 'ea'], simg: ['sq', 'sa'] };
 // value is a new data: URL, an existing image id, or null
@@ -743,6 +756,7 @@ const clock = r => r && r.deadline ? `<div class="clock" aria-label="Seconds lef
 const timerEl = r => r && r.deadline ? `<span class="timer kick${r.deadline <= now() ? ' late' : ''}" data-deadline="${r.deadline}">${fmtLeft(r.deadline)}</span>` : '';
 
 /* ---------------- state ---------------- */
+window.__render = () => render();
 const S = window.__S = { mode: MODE, H: null, code: null, room: null, vroom: null, user: null, token: null, packs: null, mine: null, pack: null, loaded: false, ui: { view: 'home', tab: 'all', n: 8, timerOn: true, lastDouble: true } };
 const players = r => Object.entries(r?.players || {}).map(([id, p]) => ({ id, ...p })).sort((a, b) => (a.joined || 0) - (b.joined || 0));
 const queue = () => arr(S.vroom?.queue);
@@ -1053,13 +1067,13 @@ Object.assign(ACT, {
   clearImg: d => { S.ui[d.f] = null; S.ui[d.f + 'Credit'] = null; render(); },
   findPics: d => { const [qb, ab] = FIND_SRC[d.f] || []; S.ui.findq = null; const q = (S.ui[qb] || '').trim(), a = (S.ui[ab] || '').trim();
     if (q || a) autoFind(d.f, q, a); else { S.ui.find = { key: d.f, q: '', loading: false, results: [], err: '' }; render(); } },
-  findGo: () => { const f = S.ui.find; if (!f) return; const q = (S.ui.findq ?? f.q ?? '').trim(); if (q) runFind(f.key, q); },
+  findGo: () => { const f = S.ui.find; if (!f) return; const q = (S.ui.findq ?? f.q ?? '').trim(); if (q) runFind(f.key, [q], q); },
   findClose: () => { S.ui.find = null; S.ui.findq = null; render(); },
   pickPic: async d => {
     const f = S.ui.find, r = f?.results?.[+d.i]; if (!r) return;
     const key = f.key; S.ui.imgBusy = key; render();
     try {
-      let data; try { data = await shrinkFrom(r.big, true); } catch { data = await shrinkFrom(r.orig, true); }
+      let data; try { data = await shrinkFrom(r.big, true); } catch { try { data = await shrinkFrom(r.thumb, true); } catch { data = await shrinkFrom(r.orig, true); } }
       S.ui[key] = data; S.ui[key + 'Credit'] = r.credit; S.ui.find = null; S.ui.findq = null;
     } catch { S.ui.err = 'That picture could not be loaded. Try another one.'; }
     S.ui.imgBusy = null; render();
