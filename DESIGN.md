@@ -5,24 +5,25 @@ Binding for every change to `public/index.html`. Distilled from two open-source 
 ## Brief
 
 - Incro is a bluffing party game: one projector or TV, everyone plays on their phone.
-- Look and feel: **game show, close to Kahoot**. Saturated colour, chunky buttons, coloured answer tiles with shapes, big bold type, a countdown you can feel. Loud on purpose. Never sleepy, never "elegant agency site".
-- Use scene decides the theme: a dimmed room with a projector, phones in hand at night. So the canvas is **dark and saturated**, not cream or white.
-- Brand mark: the black-and-white spiky Incro logo. Incro red is the brand signal.
+- Look and feel: **night poster / game show**. Loud, saturated, chunky, fast. Energy of Kahoot, but **its own world**: no purple, no Kahoot shapes (triangle, diamond, circle, square), no Kahoot copy.
+- Use scene decides the theme: a dimmed room with a projector, phones in hand at night. So the canvas is **dark**, not cream or white.
+- Brand: the spiky Incro logo always sits on its **red square**, like the original app icon. Incro red is the brand signal.
 
 ## World
 
 | Role | Token | Value |
 | --- | --- | --- |
-| Canvas | `--canvas` | deep violet, solid (never a gradient) |
-| Raised surface | `--surface`, `--surface-2` | lighter steps of the same violet |
-| Text | `--ink` / `--ink-2` | near white tinted violet / secondary tinted from the canvas hue, never plain grey |
-| Brand signal and primary action | `--signal` | Incro red, with `--signal-deep` for the button's depth edge |
-| Answer tiles | `--a0` to `--a5` | red, blue, amber, green, pink, teal, each paired with a shape (triangle, diamond, circle, square, hexagon, star) so colour is never the only code |
-| Truth / success | `--good` | green |
+| Canvas | `--canvas`, `--canvas-deep` | warm near-black (a hint of red-brown), solid, never a gradient |
+| Raised surface | `--surface`, `--surface-2` | lighter warm greys from the same hue |
+| Text | `--ink` / `--ink-2` / `--ink-3` | warm off-white / secondary tints from the same hue, never cold grey |
+| Brand signal and primary action | `--signal` | Incro red, `--signal-deep` for the pressable bottom edge |
+| Answer tiles | `--a0` to `--a5` | Incro red, neon lime, electric blue, hot pink, orange, aqua; each with its text colour `--aNt` (dark text on light tiles) and a **letter badge** (A, B, C...) so colour is never the only code |
+| Highlight / winner / double points | `--good` | neon lime |
+| Truth at the reveal | `--paper` | the true answer turns into a white "spotlight" tile with a lime edge; all others go dark |
 
 Type: **League Spartan** (display, 700 to 800) and **Figtree** (body, 400 to 700). Two families, no more. Body 16px or larger. Numbers tabular.
 
-Shape: cards 16px radius, buttons and tiles 12px, pills for chips. Buttons have a solid depth edge underneath (game-show material, earned by the brief) and press down on `:active`.
+Shape: the signature is the **cut corner** (from the spiky logo): answer tiles, buttons, the countdown, the podium and the logo square have one or two corners cut at 45 degrees (`clip-path`). Cards and panels stay softly rounded; chips are pills. Buttons and tiles carry a solid darker bottom edge (inset, survives the clip) and press in on `:active`.
 
 ## Hard rules (never break)
 
