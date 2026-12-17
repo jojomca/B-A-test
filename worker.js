@@ -182,7 +182,8 @@ export class Hub {
     if ('public' in body) p.public = !!body.public;
     if ('questions' in body && Array.isArray(body.questions)) {
       p.questions = body.questions.slice(0, LIMITS.questions).map(q => ({
-        id: imgId(q && q.id) || rid(8), q: str(q && q.q, LIMITS.q), a: str(q && q.a, LIMITS.a), img: imgId(q && q.img)
+        id: imgId(q && q.id) || rid(8), q: str(q && q.q, LIMITS.q), a: str(q && q.a, LIMITS.a), img: imgId(q && q.img),
+        credit: imgId(q && q.img) ? (str(q && q.credit, 160) || null) : null
       })).filter(q => q.q && q.a);
     }
     p.questions = p.questions || [];

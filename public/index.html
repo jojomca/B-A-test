@@ -117,6 +117,16 @@ textarea.in{resize:vertical;line-height:1.35}
 .thumb{width:72px;height:72px;object-fit:cover;border-radius:10px;display:block;background:var(--surface)}
 .imgrow{display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap}
 .filebtn{cursor:pointer}
+.finder{display:flex;flex-direction:column;gap:var(--s3);padding:var(--s4);border-radius:var(--r-card);background:var(--canvas-deep);margin-top:var(--s2)}
+.finder .row{display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap}
+.finder .row .in{flex:1;min-width:180px}
+.pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,120px),1fr));gap:var(--s2)}
+.pic{all:unset;cursor:pointer;aspect-ratio:4/3;overflow:hidden;border-radius:8px;background:var(--surface-2);transition:transform .15s var(--ease)}
+.pic img{width:100%;height:100%;object-fit:cover;display:block}
+.pic:hover{transform:scale(1.04)}
+.pic:focus-visible{outline:3px solid var(--paper);outline-offset:2px}
+.revfig{margin:0;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+.revfig figcaption{font-size:13px;color:var(--ink-3);max-width:36vw;text-align:right}
 .offline{position:fixed;top:var(--s3);left:50%;transform:translateX(-50%);z-index:50;background:var(--signal);color:var(--paper);padding:8px 16px;border-radius:999px;font-size:15px;font-weight:700}
 .seg{display:flex;background:var(--canvas-deep);border-radius:var(--r-ctl);padding:4px;gap:4px}
 .seg button{flex:1;background:none;border:0;border-radius:9px;padding:10px 0;font-family:var(--display);font-size:18px;font-weight:700;color:var(--ink-2);transition:background-color .15s,color .15s}
@@ -613,8 +623,12 @@ function imgUrl(id) {
 }
 async function shrink(file) {
   const url = URL.createObjectURL(file);
-  try {
+  try { return await shrinkFrom(url, false); } finally { URL.revokeObjectURL(url); }
+}
+async function shrinkFrom(url, remote) {
+  {
     const img = new Image();
+    if (remote) { img.crossOrigin = 'anonymous'; img.referrerPolicy = 'no-referrer'; }
     await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = url; });
     let max = 1400, q = 0.85;
     for (;;) {
@@ -626,8 +640,62 @@ async function shrink(file) {
       if (d.length <= 420000 || max <= 500) return d;
       max = Math.round(max * 0.8); q = Math.max(0.6, q - 0.07);
     }
-  } finally { URL.revokeObjectURL(url); }
+  }
 }
+
+// ---- picture finder: free, openly licensed pictures from Wikimedia Commons
+const STOP = new Set('a an the of in on at to for and or but with by from as is was were be been are it its this that these those what which who whom whose why how when where once ever only one first most more than into his her their our your my has have had do does did not no can could would should will just about after before during over under also very famous called name named known used become became got get gets thing things what\'s who\'s ___'.split(' '));
+function picQuery(q, a) {
+  const clean = t => String(t || '').replace(/_+/g, ' ').replace(/[^\p{L}\p{N}\s'-]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const keys = t => clean(t).split(' ').filter(w => w.length > 2 && !STOP.has(w.toLowerCase()) && !/^\d+$/.test(w));
+  const ans = clean(a), qk = keys(q), ak = keys(a), out = [];
+  if (ans && ans.split(' ').length <= 3) out.push(ans);
+  if (qk.length) out.push(qk.slice(-3).join(' '));
+  if (qk.length > 3) out.push(qk.slice(0, 3).join(' '));
+  if (ak.length) out.push(ak.slice(0, 3).join(' '));
+  if (qk.length > 1) out.push(qk.slice(-2).join(' '));
+  return [...new Set(out.filter(Boolean))];
+}
+const textOf = html => { const d = document.createElement('div'); d.innerHTML = String(html || ''); return (d.textContent || '').replace(/\s+/g, ' ').trim(); };
+async function commons(q, n = 12) {
+  const u = 'https://commons.wikimedia.org/w/api.php?' + new URLSearchParams({
+    action: 'query', format: 'json', origin: '*', generator: 'search', gsrsearch: `${q} filetype:bitmap`, gsrnamespace: '6',
+    gsrlimit: String(n), prop: 'imageinfo', iiprop: 'url|extmetadata|mime|size', iiurlwidth: '500'
+  });
+  const res = await fetch(u); if (!res.ok) throw new Error('search failed');
+  const j = await res.json();
+  return Object.values(j.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0)).map(p => {
+    const ii = p.imageinfo?.[0]; if (!ii || !/jpeg|png|webp/.test(ii.mime || '') || !ii.thumburl) return null;
+    const m = ii.extmetadata || {};
+    const who = textOf(m.Artist?.value).slice(0, 80), lic = textOf(m.LicenseShortName?.value).slice(0, 40);
+    const big = ii.width > 1280 ? ii.thumburl.replace(/\/\d+px-/, '/1280px-') : ii.url;
+    return { thumb: ii.thumburl, big, orig: ii.url, credit: [who || 'Wikimedia Commons', lic].filter(Boolean).join(', ') };
+  }).filter(Boolean);
+}
+async function runFind(key, q) {
+  S.ui.find = { key, q, loading: true, results: [], err: '' }; render();
+  try {
+    let r = q ? await commons(q) : [];
+    S.ui.find = { key, q, loading: false, results: r, err: '' };
+  } catch { S.ui.find = { key, q, loading: false, results: [], err: 'Could not reach the picture search. You can still upload your own.' }; }
+  render();
+}
+async function autoFind(key, qText, aText) {
+  const tries = picQuery(qText, aText);
+  S.ui.find = { key, q: tries[0] || '', loading: true, results: [], err: '', auto: true }; render();
+  try {
+    let best = [], used = tries[0] || '';
+    for (const t of tries.slice(0, 4)) {
+      const r = await commons(t);
+      if (r.length > best.length) { best = r; used = t; }
+      if (best.length >= 4) break;
+    }
+    if (S.ui.find?.key === key) S.ui.find = { key, q: used, loading: false, results: best, err: '', auto: true };
+  } catch { if (S.ui.find?.key === key) S.ui.find = { key, q: tries[0] || '', loading: false, results: [], err: 'Could not reach the picture search. You can still upload your own.' }; }
+  render();
+}
+let findTimer = null;
+const FIND_SRC = { nimg: ['nq', 'na'], eimg: ['eq', 'ea'], simg: ['sq', 'sa'] };
 // value is a new data: URL, an existing image id, or null
 async function storeImg(v) {
   if (!v) return null;
@@ -635,9 +703,19 @@ async function storeImg(v) {
   const id = uid() + uid(); await DB.set(`img/${id}`, v); IMG[id] = v; return id;
 }
 function imgPicker(key) {
-  const v = S.ui[key], src = v ? (v.startsWith('data:') ? v : imgUrl(v)) : null;
+  const v = S.ui[key], src = v ? (v.startsWith('data:') ? v : imgUrl(v)) : null, f = S.ui.find?.key === key ? S.ui.find : null;
   if (S.ui.imgBusy === key) return `<div class="imgrow"><span class="muted">Preparing picture…</span></div>`;
-  return `<div class="imgrow">${src ? `<img class="thumb" src="${src}" alt="">` : ''}<label class="btn link filebtn">${v ? 'Change picture' : '+ Add picture (shown at the reveal)'}<input type="file" accept="image/*" data-file="${key}" hidden></label>${v ? `<button class="btn link" data-act="clearImg" data-f="${key}">Remove picture</button>` : ''}</div>`;
+  const credit = S.ui[key + 'Credit'];
+  const row = `<div class="imgrow">${src ? `<img class="thumb" src="${src}" alt="">` : ''}${credit && v ? `<span class="note">Photo: ${esc(credit)}</span>` : ''}
+    <button class="btn link" data-act="findPics" data-f="${key}">${f ? 'Search again' : 'Find pictures'}</button>
+    <label class="btn link filebtn">${v ? 'Upload another' : 'Upload your own'}<input type="file" accept="image/*" data-file="${key}" hidden></label>${v ? `<button class="btn link" data-act="clearImg" data-f="${key}">Remove picture</button>` : ''}</div>`;
+  if (!f) return row;
+  return row + `<div class="finder" data-k="finder-${key}">
+    <div class="row"><input class="in sm" data-bind="findq" data-enter="findGo" value="${esc(S.ui.findq ?? f.q ?? '')}" placeholder="Search words, e.g. Kollwitzplatz statue"><button class="btn ghost sm" data-act="findGo">Search</button><button class="btn link" data-act="findClose">Close</button></div>
+    ${f.loading ? '<p class="note">Looking for pictures…</p>' : f.err ? `<p class="err">${esc(f.err)}</p>` : f.results.length
+      ? `<div class="pics">${f.results.map((r, i) => `<button class="pic" data-act="pickPic" data-i="${i}" title="${esc(r.credit)}"><img src="${esc(r.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`).join('')}</div>`
+      : '<p class="note">No pictures found. Try other or fewer words, often the answer alone works best.</p>'}
+    <p class="note">Free pictures from Wikimedia Commons. The photographer is credited at the reveal.</p></div>`;
 }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 const baseUrl = () => location.origin + location.pathname;
@@ -733,8 +811,16 @@ document.addEventListener('change', async e => {
   const k = e.target.dataset?.file; if (!k) return;
   const f = e.target.files?.[0]; if (!f) return;
   S.ui.imgBusy = k; render();
-  try { S.ui[k] = await shrink(f); } catch { S.ui.err = 'Could not read that picture. Try a JPG or PNG.'; }
+  try { S.ui[k] = await shrink(f); S.ui[k + 'Credit'] = null; } catch { S.ui.err = 'Could not read that picture. Try a JPG or PNG.'; }
   S.ui.imgBusy = null; render();
+});
+document.addEventListener('input', e => {
+  const k = e.target.dataset?.bind;
+  for (const [key, [qb, ab]] of Object.entries(FIND_SRC)) {
+    if (k !== qb && k !== ab) continue;
+    clearTimeout(findTimer);
+    findTimer = setTimeout(() => { const q = (S.ui[qb] || '').trim(), a = (S.ui[ab] || '').trim(); if (q.length > 8 && a.length > 1 && !S.ui[key]) { S.ui.findq = null; autoFind(key, q, a); } }, 1100);
+  }
 });
 document.addEventListener('input', e => { const b = e.target.dataset?.bind; if (b) { S.ui[b] = e.target.value; if (S.ui.err) { S.ui.err = ''; render(); } } });
 document.addEventListener('keydown', e => {
@@ -824,7 +910,7 @@ async function reveal() {
     if (oid === sec.truthId) d[pid] += PTS_RIGHT * m;
     else arr(sec.authors?.[oid]).forEach(a => { if (a !== pid && a in d) d[a] += PTS_FOOL * m; });
   }
-  const u = { phase: 'reveal', deadline: null, grace: null, autoAt: now() + AUTO_REVEAL * 1000, [`results/${qi}`]: { truthId: sec.truthId, authors: sec.authors || {}, deltas: d, double: m === 2, img: queue()[qi]?.img || null } };
+  const u = { phase: 'reveal', deadline: null, grace: null, autoAt: now() + AUTO_REVEAL * 1000, [`results/${qi}`]: { truthId: sec.truthId, authors: sec.authors || {}, deltas: d, double: m === 2, img: queue()[qi]?.img || null, credit: queue()[qi]?.img ? (queue()[qi]?.credit || null) : null } };
   ps.forEach(p => { u[`players/${p.id}/score`] = (p.score || 0) + d[p.id]; });
   await DB.update(`rooms/${S.code}`, u);
 }
@@ -852,7 +938,7 @@ async function freshCode() {
 async function openRoom(reuse) {
   const pack = S.pack; if (!pack || !pack.questions.length) return;
   const pool = shuffle(pack.questions.slice()), n = Math.min(S.ui.n, pool.length);
-  const q = pool.slice(0, n).map((x, i) => ({ id: x.id, q: x.q, a: x.a, img: x.img || null, double: !!S.ui.lastDouble && n > 1 && i === n - 1 }));
+  const q = pool.slice(0, n).map((x, i) => ({ id: x.id, q: x.q, a: x.a, img: x.img || null, credit: x.credit || null, double: !!S.ui.lastDouble && n > 1 && i === n - 1 }));
   const gid = uid(), timerOn = S.ui.timerOn !== false, meta = { id: pack.id, title: pack.title, cover: pack.cover || null };
   const code = reuse ? S.code : await freshCode();
   await DB.set(`vault/${S.H}/rooms/${code}`, { queue: q, created: now() });
@@ -956,19 +1042,33 @@ Object.assign(ACT, {
   addQ: async () => {
     const q = (S.ui.nq || '').trim(), a = (S.ui.na || '').trim();
     if (!q || !a) { S.ui.err = 'Add a question and the real answer.'; return render(); }
-    const img = await storeImg(S.ui.nimg);
-    S.pack.questions = [{ id: uid(), q, a, img }, ...S.pack.questions];
-    S.ui.nq = ''; S.ui.na = ''; S.ui.nimg = null;
+    const img = await storeImg(S.ui.nimg), credit = img ? (S.ui.nimgCredit || null) : null;
+    S.pack.questions = [{ id: uid(), q, a, img, credit }, ...S.pack.questions];
+    S.ui.nq = ''; S.ui.na = ''; S.ui.nimg = null; S.ui.nimgCredit = null; if (S.ui.find?.key === 'nimg') S.ui.find = null;
     await savePack();
     document.querySelector('[data-bind="nq"]')?.focus();
   },
-  editQ: d => { const q = S.pack.questions.find(x => x.id === d.id); S.ui.editId = d.id; S.ui.eq = q.q; S.ui.ea = q.a; S.ui.eimg = q.img || null; render(); },
+  editQ: d => { const q = S.pack.questions.find(x => x.id === d.id); S.ui.editId = d.id; S.ui.eq = q.q; S.ui.ea = q.a; S.ui.eimg = q.img || null; S.ui.eimgCredit = q.credit || null; if (S.ui.find?.key === 'eimg') S.ui.find = null; render(); },
   cancelQ: () => { S.ui.editId = null; render(); },
-  clearImg: d => { S.ui[d.f] = null; render(); },
+  clearImg: d => { S.ui[d.f] = null; S.ui[d.f + 'Credit'] = null; render(); },
+  findPics: d => { const [qb, ab] = FIND_SRC[d.f] || []; S.ui.findq = null; const q = (S.ui[qb] || '').trim(), a = (S.ui[ab] || '').trim();
+    if (q || a) autoFind(d.f, q, a); else { S.ui.find = { key: d.f, q: '', loading: false, results: [], err: '' }; render(); } },
+  findGo: () => { const f = S.ui.find; if (!f) return; const q = (S.ui.findq ?? f.q ?? '').trim(); if (q) runFind(f.key, q); },
+  findClose: () => { S.ui.find = null; S.ui.findq = null; render(); },
+  pickPic: async d => {
+    const f = S.ui.find, r = f?.results?.[+d.i]; if (!r) return;
+    const key = f.key; S.ui.imgBusy = key; render();
+    try {
+      let data; try { data = await shrinkFrom(r.big, true); } catch { data = await shrinkFrom(r.orig, true); }
+      S.ui[key] = data; S.ui[key + 'Credit'] = r.credit; S.ui.find = null; S.ui.findq = null;
+    } catch { S.ui.err = 'That picture could not be loaded. Try another one.'; }
+    S.ui.imgBusy = null; render();
+  },
   saveQ: async d => {
     const q = (S.ui.eq || '').trim(), a = (S.ui.ea || '').trim(); if (!q || !a) return;
-    const img = await storeImg(S.ui.eimg);
-    S.pack.questions = S.pack.questions.map(x => x.id === d.id ? { ...x, q, a, img } : x);
+    const img = await storeImg(S.ui.eimg), credit = img ? (S.ui.eimgCredit || null) : null;
+    S.pack.questions = S.pack.questions.map(x => x.id === d.id ? { ...x, q, a, img, credit } : x);
+    if (S.ui.find?.key === 'eimg') S.ui.find = null;
     S.ui.editId = null; await savePack();
   },
   delQ: async d => {
@@ -1027,13 +1127,14 @@ Object.assign(ACT, {
   rejectFake: async d => {
     await DB.update(`rooms/${S.code}/subs/${S.room.qi}/${d.p}`, { status: 'rejected', reason: 'The host rejected this fake. Write a new one.' });
   },
-  editSlot: d => { const q = queue()[+d.i] || {}; S.ui.slot = +d.i; S.ui.slotNew = d.mode === 'new'; S.ui.sq = S.ui.slotNew ? '' : q.q; S.ui.sa = S.ui.slotNew ? '' : q.a; S.ui.simg = S.ui.slotNew ? null : (q.img || null); render(); },
+  editSlot: d => { const q = queue()[+d.i] || {}; S.ui.slot = +d.i; S.ui.slotNew = d.mode === 'new'; S.ui.sq = S.ui.slotNew ? '' : q.q; S.ui.sa = S.ui.slotNew ? '' : q.a; S.ui.simg = S.ui.slotNew ? null : (q.img || null); S.ui.simgCredit = S.ui.slotNew ? null : (q.credit || null); render(); },
   cancelSlot: () => { S.ui.slot = null; render(); },
   saveSlot: async () => {
     const i = S.ui.slot, old = queue()[i] || {}, q = (S.ui.sq || '').trim(), a = (S.ui.sa || '').trim();
     if (!q || !a) { S.ui.err = 'Add a question and the real answer.'; return render(); }
-    const img = await storeImg(S.ui.simg);
-    await DB.update(`vault/${S.H}/rooms/${S.code}/queue/${i}`, { id: S.ui.slotNew ? uid() : (old.id || uid()), q, a, img, double: !!old.double });
+    const img = await storeImg(S.ui.simg), credit = img ? (S.ui.simgCredit || null) : null;
+    await DB.update(`vault/${S.H}/rooms/${S.code}/queue/${i}`, { id: S.ui.slotNew ? uid() : (old.id || uid()), q, a, img, credit, double: !!old.double });
+    if (S.ui.find?.key === 'simg') S.ui.find = null;
     S.ui.slot = null; S.ui.err = ''; render();
   },
   slotDbl: async d => { const q = queue()[+d.i]; await DB.update(`vault/${S.H}/rooms/${S.code}/queue/${d.i}`, { double: !q?.double }); }
@@ -1223,7 +1324,7 @@ function hostView() {
     const rev = r.phase === 'reveal';
     const pic = rev ? resultOf(r)?.img : null, picSrc = imgUrl(pic);
     body = `<main class="m"><div class="${pic ? 'revtop' : ''}"><div style="display:flex;flex-direction:column;gap:clamp(14px,2.4vh,28px)"><div class="qrow2">${x2}${rev ? '' : clock(r)}</div>
-      <h1 class="q-mid">${esc(r.cur?.q)}</h1><p class="instr">${rev ? 'The truth is out.' : 'Which one is true? Pick on your phone.'}</p></div>${pic ? (picSrc ? `<img class="revimg" src="${picSrc}" alt="">` : '<div class="revimg ph"></div>') : ''}</div><div class="opts ${rev && resultOf(r) ? 'revealed' : ''}">${optionCards(r, rev)}</div>
+      <h1 class="q-mid">${esc(r.cur?.q)}</h1><p class="instr">${rev ? 'The truth is out.' : 'Which one is true? Pick on your phone.'}</p></div>${pic ? (picSrc ? `<figure class="revfig"><img class="revimg" src="${picSrc}" alt="">${resultOf(r)?.credit ? `<figcaption>Photo: ${esc(resultOf(r).credit)}</figcaption>` : ''}</figure>` : '<div class="revimg ph"></div>') : ''}</div><div class="opts ${rev && resultOf(r) ? 'revealed' : ''}">${optionCards(r, rev)}</div>
       ${!rev && r.grace ? `<p class="grace">Everyone guessed. Revealing in <span data-deadline="${r.grace}" data-fmt="s">${fmtLeft(r.grace, 's')}</span>…</p>` : ''}</main>
       ${hostBar(r, rev ? 'reveal' : 'guess')}`;
   } else if (r.phase === 'score') {
@@ -1375,7 +1476,7 @@ function playerView() {
     else lines.push(['You did not guess', '0']);
     if (fooled.length) lines.push([`You fooled ${esc(fooled.map(p => p.name).join(', '))}`, `+${fooled.length * PTS_FOOL * m}`]);
     else if (myOpts.length) lines.push(['Your fake fooled nobody', '0']);
-    main = `<div class="big">${d ? '+' + d : '0'}</div>${res?.img ? (imgUrl(res.img) ? `<img class="pimg" src="${imgUrl(res.img)}" alt="">` : '') : ''}
+    main = `<div class="big">${d ? '+' + d : '0'}</div>${res?.img ? (imgUrl(res.img) ? `<figure class="revfig"><img class="pimg" src="${imgUrl(res.img)}" alt="">${res.credit ? `<figcaption>Photo: ${esc(res.credit)}</figcaption>` : ''}</figure>` : '') : ''}
       <div class="lines">${lines.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
       <h3 class="h3" style="margin-top:8px">The answers</h3>
       <div class="pick-list result">${optionsOf(r).map((o, i) => { const gs = ps.filter(p => g[p.id] === o.id); return `<div class="popt c${i % 6} ${o.id === res?.truthId ? 'truth' : ''}" data-k="${o.id}">${shape(i)}<span class="t">${esc(o.text)}</span><span class="who">${gs.map(p => avatar(p, 's')).join('')}</span></div>`; }).join('')}</div>`;
