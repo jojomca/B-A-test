@@ -1,3 +1,4 @@
+import { SEED_PACKS } from './seed.js';
 // Incro on Cloudflare Workers.
 // - Static files from ./public
 // - /ws      realtime sync for live games (rooms/<code>, vault/<secret>, img/<id>)
@@ -122,6 +123,7 @@ export class Hub {
 
     if (a === 'packs') {
       const idx = (await this.ctx.storage.get('idx:packs')) || {};
+      await this.seed(idx);
       if (!b && method === 'GET') {
         const q = str(url.searchParams.get('q'), 60).toLowerCase();
         const list = Object.entries(idx)
@@ -172,6 +174,18 @@ export class Hub {
       }
     }
     throw fail('Not found', 404);
+  }
+
+  async seed(idx) {
+    for (const sp of SEED_PACKS) {
+      if (await this.ctx.storage.get('seed:' + sp.id)) continue;
+      if (!idx[sp.id]) {
+        const pack = this.sanitize({ title: sp.title, desc: sp.desc, public: true, questions: sp.questions.map(([q, a], i) => ({ id: sp.id + i, q, a })) }, null);
+        Object.assign(pack, { id: sp.id, owner: 'Incro', ownerKey: 'incro', created: Date.now(), plays: 0, featured: true });
+        await this.savePack(pack, idx);
+      }
+      await this.ctx.storage.put('seed:' + sp.id, 1);
+    }
   }
 
   sanitize(body, old) {
