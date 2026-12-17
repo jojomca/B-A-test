@@ -659,41 +659,44 @@ function toPic(p) {
   return { file: p.title, thumb, big, orig: ii.url.split('?')[0], credit: [who, lic].filter(Boolean).join(', ') || 'Wikimedia Commons' };
 }
 const II = { prop: 'imageinfo', iiprop: 'url|extmetadata|mime|size', iiurlwidth: '500' };
-// lead pictures of the Wikipedia articles that match the words: usually the most fitting pictures
-async function wikiPics(words) {
-  const j = await getJson(WIKI, { action: 'query', generator: 'search', gsrsearch: words, gsrlimit: '8', prop: 'pageimages', piprop: 'name', pilicense: 'free' });
-  const arts = sorted(j).filter(p => p.pageimage && !/logo|flag|coat_of_arms|seal_of|_map|locator/i.test(p.pageimage));
-  const files = [...new Set(arts.map(p => 'File:' + p.pageimage))].slice(0, 8);
-  const top = sorted(j)[0]?.title || '';
-  if (!files.length) return { pics: [], top };
+// top Wikipedia articles for a few words: their lead pictures fit best
+async function wikiTop(words) {
+  const j = await getJson(WIKI, { action: 'query', generator: 'search', gsrsearch: words, gsrlimit: '2', prop: 'pageimages', piprop: 'name', pilicense: 'free' });
+  return sorted(j).map(p => ({ title: p.title, file: p.pageimage && !/logo|flag|coat_of_arms|seal_of|_map|locator/i.test(p.pageimage) ? 'File:' + p.pageimage : null }));
+}
+async function commonsFiles(files) {
+  if (!files.length) return [];
   const k = await getJson(COMMONS, { action: 'query', titles: files.join('|'), ...II });
   const byTitle = {}; for (const p of Object.values(k.query?.pages || {})) byTitle[p.title] = p;
   const norm = {}; for (const n of (k.query?.normalized || [])) norm[n.from] = n.to;
-  return { pics: files.map(f => byTitle[norm[f] || f]).filter(Boolean).map(toPic).filter(Boolean), top };
+  return files.map(f => byTitle[norm[f] || f]).filter(Boolean).map(toPic).filter(Boolean);
 }
 async function commonsPics(words, n = 12) {
   return sorted(await getJson(COMMONS, { action: 'query', generator: 'search', gsrsearch: `${words} filetype:bitmap`, gsrnamespace: '6', gsrlimit: String(n), ...II })).map(toPic).filter(Boolean);
 }
-// tries several word sets: Wikipedia articles first, then Commons search for the best article's name
+// short word sets work far better than long ones: ask Wikipedia for each, best hits first,
+// then fill up with Commons pictures named after the best articles
 async function findAll(tries) {
+  const tops = await Promise.all(tries.slice(0, 5).map(t => wikiTop(t).catch(() => null)));
+  if (tops.every(t => t === null)) throw new Error('search failed');
+  const arts = [], seenA = new Set();
+  for (let r = 0; r < 2; r++) for (const t of tops) { const x = t?.[r]; if (x && !seenA.has(x.title)) { seenA.add(x.title); arts.push(x); } }
   const out = [], seen = new Set(), add = list => { for (const p of list) if (!seen.has(p.file) && out.length < 12) { seen.add(p.file); out.push(p); } };
-  let top = '';
-  for (const t of tries) {
-    if (out.length >= 4) break;
-    try { const w = await wikiPics(t); add(w.pics); top = top || w.top; } catch (e) { if (!out.length && t === tries[tries.length - 1]) throw e; }
-  }
-  for (const t of [top, ...tries].filter(Boolean)) {
+  add(await commonsFiles([...new Set(arts.map(x => x.file).filter(Boolean))].slice(0, 8)).catch(() => []));
+  for (const w of [...arts.slice(0, 2).map(x => x.title), tries[0]].filter(Boolean)) {
     if (out.length >= 12) break;
-    add(await commonsPics(t));
+    add(await commonsPics(w, 8).catch(() => []));
   }
-  return { pics: out, used: tries[0] || top };
+  return { pics: out };
 }
 function picTries(q, a) {
-  const qk = keyWords(q), ak = keyWords(a), out = [];
-  if (qk.length || ak.length) out.push([...qk.slice(0, 5), ...ak.slice(0, 3)].join(' '));
-  if (qk.length) out.push(qk.slice(0, 6).join(' '));
+  const qk = keyWords(q), ak = keyWords(a), ans = cleanWords(a), out = [];
+  if (ans && ans.split(' ').length <= 3) out.push(ans);
+  if (qk.length) out.push(qk.slice(0, 5).join(' '));
   if (ak.length) out.push(ak.slice(0, 4).join(' '));
-  if (qk.length > 2) out.push(qk.slice(-3).join(' '));
+  if (qk.length > 3) out.push(qk.slice(0, 3).join(' '));
+  if (qk.length > 3) out.push(qk.slice(-3).join(' '));
+  if (!out.length && ans) out.push(ans);
   return [...new Set(out.filter(Boolean))];
 }
 const textOf = html => { const d = document.createElement('div'); d.innerHTML = String(html || ''); return (d.textContent || '').replace(/\s+/g, ' ').trim(); };
@@ -701,7 +704,7 @@ const FIND_ERR = 'Could not reach the picture search. Check the connection, or u
 async function runFind(key, tries, label) {
   S.ui.find = { key, q: label, loading: true, results: [], err: '' }; render();
   let f;
-  try { const r = await findAll(tries); f = { key, q: label, loading: false, results: r.pics, err: '' }; }
+  try { const r = await findAll(tries.length ? tries : [label]); f = { key, q: label, loading: false, results: r.pics, err: '' }; }
   catch (e) { console.warn('picture search', e); f = { key, q: label, loading: false, results: [], err: FIND_ERR }; }
   if (S.ui.find?.key === key) S.ui.find = f;
   render();
